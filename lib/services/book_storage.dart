@@ -62,34 +62,43 @@ class BookStorage {
   }
 
   Future<List<BookRecord?>> loadSlots() async {
-    await _migrateLegacyLibraryIfNeeded();
-    if (!await _libraryFile.exists()) {
-      return List<BookRecord?>.filled(shelfSize, null);
+    final temporary = File('${_libraryFile.path}.tmp');
+    if (!await _backupFile.exists() && !await temporary.exists()) {
+      await _migrateLegacyLibraryIfNeeded();
     }
+    for (final file in [_libraryFile, temporary, _backupFile]) {
+      final slots = await _readLibrary(file);
+      if (slots != null) return slots;
+    }
+    return List<BookRecord?>.filled(shelfSize, null);
+  }
 
+  // The same checks guard startup recovery and promotion to the backup.
+  Future<List<BookRecord?>?> _readLibrary(File file) async {
     try {
-      final decoded = jsonDecode(await _libraryFile.readAsString());
-      if (decoded is! Map<String, dynamic>) {
-        return List<BookRecord?>.filled(shelfSize, null);
-      }
+      if (!await file.exists()) return null;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map<String, dynamic>) return null;
       final books = decoded['books'];
-      if (books is! List) {
-        return List<BookRecord?>.filled(shelfSize, null);
-      }
+      if (books is! List) return null;
       final restored = <BookRecord>[];
-      for (final dynamic item in books) {
-        if (item is! Map) {
-          continue;
+      final occupied = <int>{};
+      for (final item in books) {
+        if (item is! Map<String, dynamic> || item['pages'] is! List) {
+          return null;
         }
-        final book = BookRecord.fromJson(Map<String, dynamic>.from(item));
-        if (book.slot >= 0) {
-          restored.add(book);
+        for (final page in item['pages'] as List) {
+          if (page is String) continue; // Legacy pages.
+          if (page is! Map || page['text'] is! String) return null;
         }
+        final book = BookRecord.fromJson(item);
+        if (book.slot < 0 || !occupied.add(book.slot)) return null;
+        restored.add(book);
       }
-      final storedCapacity = (decoded['slotCapacity'] as num?)?.toInt() ?? shelfSize;
-      return _booksToSlots(restored, minimumCapacity: storedCapacity);
+      final capacity = (decoded['slotCapacity'] as num?)?.toInt() ?? shelfSize;
+      return _booksToSlots(restored, minimumCapacity: capacity);
     } on Object {
-      return _loadBackupOrEmpty();
+      return null;
     }
   }
 
@@ -164,33 +173,6 @@ class BookStorage {
     if (await legacyBackup.exists() && !await _backupFile.exists()) {
       await legacyBackup.copy(_backupFile.path);
     }
-  }
-
-  Future<List<BookRecord?>> _loadBackupOrEmpty() async {
-    if (!await _backupFile.exists()) {
-      return List<BookRecord?>.filled(shelfSize, null);
-    }
-
-    final restored = <BookRecord>[];
-    var storedCapacity = shelfSize;
-    try {
-      final decoded = jsonDecode(await _backupFile.readAsString());
-      if (decoded is Map<String, dynamic> && decoded['books'] is List) {
-        storedCapacity = (decoded['slotCapacity'] as num?)?.toInt() ?? shelfSize;
-        for (final dynamic item in decoded['books'] as List) {
-          if (item is Map) {
-            final book = BookRecord.fromJson(Map<String, dynamic>.from(item));
-            if (book.slot >= 0) {
-              restored.add(book);
-            }
-          }
-        }
-      }
-    } on Object {
-      // Both files are unreadable. Returning an empty shelf is safer than
-      // overwriting either file during startup.
-    }
-    return _booksToSlots(restored, minimumCapacity: storedCapacity);
   }
 
   List<BookRecord?> _booksToSlots(List<BookRecord> books, {int minimumCapacity = shelfSize}) {
@@ -292,10 +274,12 @@ class BookStorage {
     final temporary = File('${_libraryFile.path}.tmp');
     await temporary.writeAsString(encoded, flush: true);
 
-    if (await _libraryFile.exists()) {
-      await _libraryFile.copy(_backupFile.path);
-      await _libraryFile.delete();
+    if (await _readLibrary(_libraryFile) != null) {
+      final pendingBackup = File('${_backupFile.path}.tmp');
+      await _libraryFile.copy(pendingBackup.path);
+      await pendingBackup.rename(_backupFile.path);
     }
+    // Replace in place. Never delete the primary before the new file is ready.
     await temporary.rename(_libraryFile.path);
   }
 }

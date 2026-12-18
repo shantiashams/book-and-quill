@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../models/book_record.dart';
+import '../models/app_settings.dart';
 import '../services/android_platform.dart';
 import '../theme/book_and_quill_theme.dart';
 import '../theme/book_appearance_palette.dart';
@@ -15,6 +16,7 @@ class ChiseledBookshelf extends StatelessWidget {
     this.highlightedSlot,
     this.draggedSlot,
     this.dragActive = false,
+    this.firstBookHint = false,
     super.key,
   });
 
@@ -48,6 +50,7 @@ class ChiseledBookshelf extends StatelessWidget {
   final int? highlightedSlot;
   final int? draggedSlot;
   final bool dragActive;
+  final bool firstBookHint;
 
   static int? slotAtLocalPosition(Offset position, Size shelfSize) {
     final side = shelfSize.shortestSide;
@@ -93,6 +96,24 @@ class ChiseledBookshelf extends StatelessWidget {
               ),
               for (var slot = 0; slot < slotRects.length; slot++)
                 _positionedSlot(context, slot, size),
+              if (firstBookHint && slots.every((book) => book == null)) ...[
+                Positioned(
+                  left: size * .075, top: size * .075,
+                  width: size * .225, height: size * .35,
+                  child: const IgnorePointer(child: _FirstBookOutline()),
+                ),
+                Positioned(
+                  top: size * .4375, height: size * .125,
+                  left: size * .06, right: size * .06,
+                  child: IgnorePointer(child: Center(child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(AndroidPlatform.isAndroid
+                        ? 'Tap a slot to create your first book'
+                        : 'Click a slot to create your first book',
+                        style: TextStyle(color: const Color(0xff291608), fontSize: size * .035)),
+                  ))),
+                ),
+              ],
             ],
           );
         },
@@ -239,7 +260,7 @@ class _ShelfSlotState extends State<_ShelfSlot>
     final visualRect = ChiseledBookshelf.visualSourceRects[visualVariant];
     final visualHeightFactor = visualRect.height / 0.375;
 
-    return MouseRegion(
+    final slot = MouseRegion(
         cursor: widget.dragActive
             ? SystemMouseCursors.grabbing
             : SystemMouseCursors.click,
@@ -334,7 +355,57 @@ class _ShelfSlotState extends State<_ShelfSlot>
           ),
         ),
     );
+    if (book == null || widget.dragActive || AndroidPlatform.isAndroid) return slot;
+    return Tooltip(
+      waitDuration: const Duration(milliseconds: 350),
+      preferBelow: false,
+      textStyle: const TextStyle(fontFamily: 'MinecraftLocalV2', fontSize: 15,
+          height: 1.4, color: BookAndQuillColors.parchment),
+      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
+      message: bookDetails(book),
+      child: slot,
+    );
   }
+}
+
+String bookDetails(BookRecord book) {
+  final date = formatPageDate(book.updatedAt.toLocal(), PageDateFormat.dateAndTime);
+  final pages = book.pages.length == 1 ? '1 page' : '${book.pages.length} pages';
+  return [
+    book.title.trim().isEmpty ? 'Untitled Book' : book.title,
+    if (book.author.trim().isNotEmpty) 'by ${book.author}',
+    pages,
+    'Last edited  $date',
+  ].join('\n');
+}
+
+class _FirstBookOutline extends StatefulWidget {
+  const _FirstBookOutline();
+
+  @override
+  State<_FirstBookOutline> createState() => _FirstBookOutlineState();
+}
+
+class _FirstBookOutlineState extends State<_FirstBookOutline> with SingleTickerProviderStateMixin {
+  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1250),
+    lowerBound: .45, upperBound: 1)..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: MediaQuery.disableAnimationsOf(context) ? const AlwaysStoppedAnimation(1.0) : _pulse,
+    child: DecoratedBox(
+      decoration: BoxDecoration(border: Border.all(color: BookAndQuillColors.gold, width: 3),
+        color: const Color(0x20ffce5c)),
+      child: const Center(child: FractionallySizedBox(widthFactor: .48,
+        child: FittedBox(child: Icon(Icons.add, color: BookAndQuillColors.gold)))),
+    ),
+  );
 }
 
 class _BookTitleLabel extends StatelessWidget {

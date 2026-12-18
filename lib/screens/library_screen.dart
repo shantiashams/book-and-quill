@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 
 import '../models/app_settings.dart';
 import '../models/book_record.dart';
+import '../models/book_search.dart';
 import '../models/usage_stats.dart';
 import '../services/book_file_service.dart';
 import '../services/android_platform.dart';
@@ -19,7 +20,9 @@ import '../theme/app_background.dart';
 import '../theme/book_appearance_palette.dart';
 import '../theme/book_and_quill_theme.dart';
 import '../widgets/chiseled_bookshelf.dart';
+import '../widgets/shelf_overview.dart';
 import '../widgets/gear_button.dart';
+import '../widgets/export_dialog.dart';
 import '../widgets/pixel_button.dart';
 import '../widgets/rename_book_dialog.dart';
 import 'book_editor_screen.dart';
@@ -208,8 +211,8 @@ class _LibraryScreenState extends State<LibraryScreen>
       ),
     );
     if (result != null && mounted) {
+      // The editor already awaited _autosaveBook before popping.
       setState(() => _slots[slot] = result);
-      await widget.storage.saveSlots(_slots);
     }
   }
 
@@ -268,6 +271,9 @@ class _LibraryScreenState extends State<LibraryScreen>
       ),
       color: const Color(0xFF1A1018),
       items: <PopupMenuEntry<String>>[
+        if (AndroidPlatform.isAndroid)
+          PopupMenuItem<String>(enabled: false, child: Text(bookDetails(book),
+              style: const TextStyle(color: BookAndQuillColors.parchment, fontSize: 13))),
         PopupMenuItem<String>(value: 'favorite', child: Text(book.favorite ? 'Remove favorite' : 'Mark favorite')),
         const PopupMenuItem<String>(value: 'rename', child: Text('Rename book')),
         const PopupMenuItem<String>(value: 'customize', child: Text('Customize book')),
@@ -424,7 +430,9 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Future<void> _exportBook(BookRecord book) async {
     try {
-      final saved = await _files.exportBook(book);
+      final format = await chooseExportFormat(context);
+      if (!mounted || format == null) return;
+      final saved = await _files.exportBook(book, format: format, dates: _settings.pageDateFormat);
       if (saved && mounted) {
         _recordUsage(booksExported: 1);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Book exported.')));
@@ -888,7 +896,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       final target = _shelfIndex + direction!;
       if (target < 0 ||
           (target >= _shelfCount &&
-              (direction! < 0 || _createdShelfDuringDrag))) {
+              (direction < 0 || _createdShelfDuringDrag))) {
         return;
       }
       final creatingShelf = target >= _shelfCount;
@@ -1348,7 +1356,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (query.isEmpty) {
       return const <BookRecord>[];
     }
-    final results = _slots.whereType<BookRecord>().where((book) => book.searchableText.contains(query)).toList();
+    final results = _slots.whereType<BookRecord>().where(BookSearch(query).matches).toList();
     results.sort((a, b) {
       if (a.favorite != b.favorite) {
         return a.favorite ? -1 : 1;
@@ -1381,6 +1389,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.escape): _openSettings,
+        const SingleActivator(LogicalKeyboardKey.keyL, control: true): _openOverview,
       },
       child: Focus(
         autofocus: true,
@@ -1492,7 +1501,28 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
+  Future<void> _openOverview() async {
+    if (_dragSourceSlot != null || _shelfSwipeActive) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final index = await showDialog<int>(
+      context: context,
+      builder: (_) => ShelfOverview(names: _shelfNames, slots: _slots, current: _shelfIndex),
+    );
+    if (!mounted || index == null) return;
+    _searchController.clear();
+    setState(() => _query = '');
+    _showShelf(index);
+  }
+
+  Widget _overviewButton() => IconButton(
+    tooltip: 'All shelves',
+    icon: const Icon(Icons.grid_view_rounded, color: BookAndQuillColors.gold),
+    onPressed: _openOverview,
+  );
+
   Widget _buildHeader(int occupied) {
+    final booksLabel = occupied == 1 ? '1 book' : '$occupied books';
+    final shelvesLabel = _shelfCount == 1 ? '1 shelf' : '$_shelfCount shelves';
     if (AndroidPlatform.isAndroid) {
       return Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
         if (MediaQuery.viewInsetsOf(context).bottom == 0) ...<Widget>[
@@ -1506,7 +1536,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               const FittedBox(fit: BoxFit.scaleDown,
                 child: Text('BOOK AND QUILL',
                   style: TextStyle(color: Colors.white, fontSize: 18))),
-              Text('$occupied books', style: const TextStyle(fontSize: 11)),
+              Text(booksLabel, style: const TextStyle(fontSize: 11)),
               const Row(children: <Widget>[
                 Flexible(child: Text('Made by SHANTIASHAMS',
                   style: TextStyle(color: BookAndQuillColors.gold, fontSize: 9))),
@@ -1514,6 +1544,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               ]),
             ],
           )),
+          _overviewButton(),
           GearButton(sounds: widget.sounds, onPressed: _openSettings),
         ]),
         const SizedBox(height: 8),
@@ -1549,7 +1580,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               'BOOK AND QUILL',
               style: TextStyle(fontSize: 24, letterSpacing: 2, color: Colors.white, shadows: <Shadow>[Shadow(color: Colors.black, offset: Offset(3, 3))]),
             ),
-            Text('$occupied books across $_shelfCount shelves', style: const TextStyle(color: Color(0xFFB8B8B8), fontSize: 12)),
+            Text('$booksLabel across $shelvesLabel', style: const TextStyle(color: Color(0xFFB8B8B8), fontSize: 12)),
             const SizedBox(height: 2),
             const Row(
               mainAxisSize: MainAxisSize.min,
@@ -1597,7 +1628,9 @@ class _LibraryScreenState extends State<LibraryScreen>
             ),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 8),
+        _overviewButton(),
+        const SizedBox(width: 6),
         GearButton(
           sounds: widget.sounds,
           onPressed: _openSettings,
@@ -1666,6 +1699,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 650, maxHeight: 650),
         child: ChiseledBookshelf(
+          firstBookHint: interactive && !_shelfSwipeActive && !_slots.any((book) => book != null),
           slots: shelfIndex == _shelfIndex
               ? _visibleShelf
               : _shelfSlotsForIndex(shelfIndex),
@@ -1809,13 +1843,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (context, index) {
             final book = results[index];
-            final snippetPage = book.pages.firstWhere(
-              (page) => page.text
-                  .toLowerCase()
-                  .contains(searchQuery.toLowerCase()),
-              orElse: () => book.pages.first,
-            );
-            final snippet = snippetPage.text.replaceAll('\n', ' ').trim();
+            final snippet = BookSearch(searchQuery).snippet(book);
             return ListTile(
               tileColor: const Color(0xDD1A1018),
               leading: Icon(book.favorite ? Icons.auto_awesome : Icons.menu_book, color: book.favorite ? BookAndQuillColors.gold : BookAndQuillColors.parchment),
@@ -1823,7 +1851,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               subtitle: Text(
                 <String>[
                   if (book.author.isNotEmpty) 'by ${book.author}',
-                  if (snippet.isNotEmpty) snippet.length > 100 ? '${snippet.substring(0, 100)}...' : snippet,
+                  if (snippet.isNotEmpty) snippet,
                 ].join('  •  '),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

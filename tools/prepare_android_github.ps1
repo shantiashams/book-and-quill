@@ -11,6 +11,8 @@ try {
     if ([IO.Path]::GetFullPath($gitRoot.Trim()) -ne [IO.Path]::GetFullPath($projectRoot)) {
         throw 'Run this script from the Book and Quill repository, not a nested extracted folder.'
     }
+    $version = [regex]::Match([IO.File]::ReadAllText((Join-Path $projectRoot 'pubspec.yaml')), '(?m)^version:\s*(\d+\.\d+\.\d+)\+').Groups[1].Value
+    if (-not $version) { throw 'Expected a main.feature.fix+build version in pubspec.yaml.' }
     # Explicit project files only; never stage a downloaded SDK, personal
     # writing, key.properties, signing keys, or unrelated project files.
     $manifest = Join-Path $PSScriptRoot 'android_github_files.json'
@@ -52,7 +54,7 @@ try {
     }
     Write-Host "Staged the Android build update and $($assets.Count) app assets." -ForegroundColor Green
     & git --no-pager diff --cached --stat
-    Write-Host 'Next: git commit -m "Simplify Start menu shortcut label - v3.6.3"'
+    Write-Host ('Next: git commit -m "Book and Quill v{0}"' -f $version)
     Write-Host 'Then: git pull --no-rebase --no-edit origin main'
     Write-Host 'If that succeeds: git push origin main'
     Write-Host 'Download the APK from GitHub > Actions > Android APK > successful run > Artifacts.'

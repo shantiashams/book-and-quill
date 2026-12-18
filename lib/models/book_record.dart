@@ -166,7 +166,7 @@ class BookRecord {
         title,
         author,
         ...pages.map((page) => page.text),
-      ].join('\n').toLowerCase();
+      ].join(' ').replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 
   bool get hasWriting => pages.any((page) => page.text.trim().isNotEmpty);
 }

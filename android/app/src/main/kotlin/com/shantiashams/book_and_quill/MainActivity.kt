@@ -12,7 +12,7 @@ class MainActivity : FlutterActivity() {
     private val documentRequest = 7401
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var pendingResult: MethodChannel.Result? = null
-    private var pendingContents: String? = null
+    private var pendingContents: ByteArray? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -42,7 +42,9 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         val exporting = call.method == "exportBook"
-                        val contents = call.argument<String>("contents")
+                        val contents = call.argument<ByteArray>("bytes")
+                            ?: call.argument<String>("contents")?.toByteArray(Charsets.UTF_8)
+                        val mime = call.argument<String>("mime") ?: "application/octet-stream"
                         if (exporting && contents == null) {
                             result.error("INVALID_DOCUMENT", "The book has no contents.", null)
                             return@setMethodCallHandler
@@ -51,7 +53,7 @@ class MainActivity : FlutterActivity() {
                         pendingContents = if (exporting) contents else null
                         val intent = Intent(if (exporting) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE)
-                            .setType(if (exporting) "application/octet-stream" else "*/*")
+                            .setType(if (exporting) mime else "*/*")
                         if (exporting) intent.putExtra(Intent.EXTRA_TITLE, call.argument<String>("filename") ?: "Book.qbook")
                         try {
                             startActivityForResult(intent, documentRequest)
@@ -86,7 +88,7 @@ class MainActivity : FlutterActivity() {
                 val response: Any = if (contents != null) {
                     val stream = contentResolver.openOutputStream(uri, "wt")
                         ?: throw IllegalStateException("Cannot write the selected document.")
-                    stream.bufferedWriter(Charsets.UTF_8).use { it.write(contents) }
+                    stream.use { it.write(contents) }
                     true
                 } else {
                     val stream = contentResolver.openInputStream(uri)

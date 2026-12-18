@@ -1,24 +1,37 @@
 # Book and Quill
 
-A Minecraft-inspired desktop writing app built with **Dart and Flutter**, by
-**SHANTIASHAMS**.
+**Version 3.7.0 · Build 39**
 
-Starting with **version 3.3.2**, the project is available on GitHub.
+A Minecraft-inspired writing app for Windows and Android, built with **Dart and Flutter** by **SHANTIASHAMS**.
 
 **Not an official Minecraft product. Not approved by or associated with
 Mojang or Microsoft.**
 
-## Features
+## What's new in 3.7.0
 
-- Organize books on interactive bookshelves with drag-and-drop support.
-- Write in single-page or two-page mode, with text colors and formatting.
-- Customize book appearances and choose background textures and opacity.
-- Search your library and highlight matching text when opening a result.
-- Add editable dates, sign books, and import/export `.qbook` files.
-- Use the music island for playback controls and Windows media integration.
-- Press **F1** in the editor for transparent mode: only the book is visible,
-  and it can be dragged and resized from its frame.
-- Save books and settings automatically on your computer.
+- An empty library highlights the first slot and explains how to start a book.
+- Open **All shelves** with the grid button beside Settings or press **Ctrl+L** on Windows. Filter the previews by shelf name, shelf number, book title or author. Select any shelf to jump there.
+- Hover over a book for its full title, author if present, page count and last edit time. On Android, hold the book to see its details and actions.
+- Search matches phrases across wrapped lines and page boundaries. Opening a result takes you to the highlighted passage.
+- The library checks for a pending save or valid backup if the primary file is missing or damaged. Recovery preserves the last healthy backup. Closing the editor no longer saves the same change twice.
+- Book and shelf counts use the correct singular and plural forms.
+
+## Writing and exporting
+
+Write on a single page or a two-page spread, format text, add dates and customize backgrounds and covers. Organize books on six-slot shelves. Signing makes a copy read-only. Duplicate it first to keep an editable draft. The statistics screen tracks writing activity. The music controls support Windows and Android media sessions.
+
+On Windows, **F1** toggles the floating book in the editor and **F11** toggles fullscreen. **Delete** removes the current page or clears the only page. **Ctrl+Z** undoes an edit. Press **Esc** to save and return to the library.
+
+Right-click a book on Windows or hold it on Android and choose **Export book**. You can also use **Export** in the editor.
+
+| Format | Contents |
+| --- | --- |
+| Book and Quill (`.qbook`) | Editable data including styles, dates, cover and signature |
+| PDF (`.pdf`) | One sheet per page with alignment, colors, emphasis, dates and numbering |
+| Markdown (`.md`) | UTF-8 text with page headings, emphasis and dates |
+| Plain text (`.txt`) | UTF-8 text with page numbers, dates and form-feed separators |
+
+Import a `.qbook` or compatible book JSON file through Settings. The three reading formats show the underlying text of the animated obfuscation style. PDF uses device fonts and includes a Unicode text layer for compatible readers.
 
 ## Downloads
 
@@ -29,105 +42,50 @@ The source archive is for building the application, not for installation.
 
 ## Build from source on Windows
 
-Requirements:
+The repository includes textures, album artwork, sounds, music and both generated fonts in [assets/imported](assets/imported/). The local asset importer is optional. A normal checkout contains the resources required to build. The Windows icon is generated from the included book texture.
 
-- Windows with the Flutter Windows desktop toolchain and Visual Studio's
-  **Desktop development with C++** workload.
-- Flutter **3.44.0 or newer** with Dart **3.12.0 or newer**, as required by
-  the committed dependency lockfile. Use a known-working SDK; keep the
-  lockfile instead of upgrading dependencies just to build.
-- Python 3, Pillow, and fontTools to generate the local fonts.
-- A locally installed, current Minecraft Java Edition client, including its
-  downloaded asset index and objects. Launch that version through the
-  official launcher first if its assets have not been downloaded.
-
-Clone the repository and open PowerShell in its root:
+Install Flutter 3.44.0 or newer with Dart 3.12.0 or newer and Visual Studio's **Desktop development with C++** workload. Run the following in PowerShell.
 
 ```powershell
 git clone https://github.com/shantiashams/book-and-quill.git
 cd book-and-quill
-py -3 -m pip install pillow fonttools
-.\tools\import_minecraft_assets.ps1
-```
-
-The importer reads textures from a local client JAR and audio from the local
-Minecraft asset store. You can choose a JAR explicitly:
-
-```powershell
-.\tools\import_minecraft_assets.ps1 -JarPath 'D:\Minecraft\versions\YOUR_VERSION\YOUR_VERSION.jar'
-```
-
-Before building, confirm that the importer generated both font files:
-
-```powershell
-Test-Path .\assets\imported\fonts\minecraft_local_v2.ttf
-Test-Path .\assets\imported\fonts\minecraft_book_grid_v3.ttf
-```
-
-Both must return `True`. Fonts are intentionally not committed. If generation
-fails, resolve the Python/font-conversion error and rerun the importer; do
-not rely on its older messages about a bundled fallback font.
-
-Then restore locked dependencies and run the app:
-
-```powershell
 flutter pub get --enforce-lockfile
-.\tools\run_windows.ps1
+.\tools\install_windows_app_icon.ps1
+flutter run -d windows
 ```
 
-See [asset setup](assets/imported/README.md) for optional player-head and
-album-cover images. Missing optional images use the app's fallback rendering.
+For Android, see [Android setup](ANDROID_SETUP.md) for SDK requirements, build commands and signing instructions.
 
 ## Build an installer
 
-After the local asset setup, install [Inno Setup](https://jrsoftware.org/isdl.php)
-6.3 or newer; **7.1 x64 works with the packaging script**. Close the running
-app and execute:
+Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer.
+Close the running app and run the packaging script in PowerShell.
 
 ```powershell
 .\tools\package_windows.ps1
 ```
 
-This creates an installer, a portable ZIP, and checksums under
-`dist/3.3.2/<build-id>/`. Use `-CheckOnly` to check packaging prerequisites.
-For a custom compiler location, use `-InnoCompiler 'D:\Tools\Inno Setup 7\ISCC.exe'`.
+This creates an installer, portable ZIP and checksums under
+`dist/3.7.0/<build-id>/`. Pass `-CheckOnly` to check prerequisites.
+The installer bundles the included assets.
 
-The package script uses the displayed version from `lib/app_version.dart`
-and the build number in `pubspec.yaml`. Update both version declarations
-together for future releases, and keep the installer AppId unchanged.
+## Testing and version numbers
 
-Building with locally imported media also bundles that media into the
-installer. Excluding assets from Git does not remove them from compiled
-releases. Review the distribution approach and required permissions before
-publishing binaries; this source setup is not an end-user asset importer.
+Run `flutter test` and `dart analyze lib test`. The test suite covers storage recovery, editing, search, shelf navigation and document exports. Test the native file pickers and media controls on the target device before releasing a build.
 
-## Tests and current limitations
-
-Run the current model, storage, and editing-controller tests with:
-
-```powershell
-flutter test test/book_record_test.dart test/book_storage_test.dart test/rich_text_editing_controller_test.dart
-```
-
-Those nine tests passed in the 3.3.2 Windows packaging run, which also
-successfully compiled the application and installer. This does not cover
-every UI interaction. `test/widget_test.dart` still contains older page
-constructor arguments and layout expectations and needs updating before
-the entire test suite can pass. Analyzer warnings and deprecation notices
-also remain. Windows installation and feature smoke tests are separate
-from compilation.
+Use **main.feature.fix** numbering. Increase the first number for major updates, the second for smaller feature updates and the third for bug fixes. Reset lower numbers to zero when increasing a higher number. Keep `lib/app_version.dart` and `pubspec.yaml` in sync and increment the numeric build suffix for each release.
 
 ## Save location
 
-On Windows, books and settings are stored in:
+On Windows, the app stores books and settings in the following folder.
 
 ```text
 %LOCALAPPDATA%\Book and Quill
 ```
 
-The installer uses a separate program directory and does not delete that
-save folder during uninstallation. The portable build uses the same save
-location. Back up your writing before testing updates.
+The installer uses a separate program directory and leaves the save folder intact on uninstall. The portable build uses the same saves. Android stores writing in private app storage.
+
+The app keeps one previous library in `library.backup.json`. Store separate `.qbook` copies of important writing, especially before removing the Android app.
 
 ## Assets and licensing
 
@@ -142,5 +100,5 @@ Third-party assets and dependencies retain their respective rights and license t
 
 Report bugs or suggest improvements through
 [GitHub Issues](https://github.com/shantiashams/book-and-quill/issues).
-For bugs, include the app version, Windows version, steps to reproduce, and
+For bugs, include the app version, operating system version, steps to reproduce, and
 relevant errors. Remove personal writing and private paths from public logs.

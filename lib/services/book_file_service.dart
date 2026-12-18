@@ -1,9 +1,10 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 
 import '../models/book_record.dart';
+import '../models/app_settings.dart';
+import 'book_export.dart';
 import 'android_platform.dart';
 
 class BookFileService {
@@ -12,33 +13,32 @@ class BookFileService {
     extensions: <String>['qbook', 'json'],
   );
 
-  Future<bool> exportBook(BookRecord book) async {
-    final contents = const JsonEncoder.withIndent('  ').convert(
-      <String, Object>{
-        'format': 'book-and-quill-book',
-        'formatVersion': 4,
-        'exportedAt': DateTime.now().toIso8601String(),
-        'book': book.toJson(),
-      },
-    );
+  Future<bool> exportBook(
+    BookRecord book, {
+    BookFormat format = BookFormat.qbook,
+    PageDateFormat dates = PageDateFormat.dateOnly,
+  }) async {
+    final name = '${_safeFileName(book.title)}.${format.extension}';
     if (AndroidPlatform.isAndroid) {
-      return AndroidPlatform.exportDocument(
-        '${_safeFileName(book.title)}.qbook', contents,
-      );
+      final bytes = await encodeBook(book, format, dates: dates);
+      if (format == BookFormat.qbook) {
+        return AndroidPlatform.exportDocument(name, utf8.decode(bytes));
+      }
+      return AndroidPlatform.exportBytes(name, bytes, format.mime);
     }
     final location = await getSaveLocation(
-      suggestedName: '${_safeFileName(book.title)}.qbook',
-      acceptedTypeGroups: const <XTypeGroup>[_bookFiles],
+      suggestedName: name,
+      acceptedTypeGroups: [
+        XTypeGroup(label: format.label, extensions: [format.extension]),
+      ],
+      confirmButtonText: 'Export',
     );
-    if (location == null) {
-      return false;
-    }
-
-    final bytes = Uint8List.fromList(utf8.encode(contents));
+    if (location == null) return false;
+    final bytes = await encodeBook(book, format, dates: dates);
     await XFile.fromData(
       bytes,
-      mimeType: 'application/json',
-      name: '${_safeFileName(book.title)}.qbook',
+      mimeType: format.mime,
+      name: name,
     ).saveTo(location.path);
     return true;
   }
@@ -66,15 +66,16 @@ class BookFileService {
     if (rawBook is! Map) {
       throw const FormatException('The selected file does not contain a book.');
     }
-    return BookRecord.fromJson(Map<String, dynamic>.from(rawBook)).copyWith(
-      slot: slot,
-      updatedAt: DateTime.now(),
-    );
+    return BookRecord.fromJson(
+      Map<String, dynamic>.from(rawBook),
+    ).copyWith(slot: slot, updatedAt: DateTime.now());
   }
 
   String _safeFileName(String title) {
     final trimmed = title.trim().isEmpty ? 'Untitled Book' : title.trim();
-    final cleaned = trimmed.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_').trim();
+    final cleaned = trimmed
+        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+        .trim();
     return cleaned.isEmpty ? 'Untitled Book' : cleaned;
   }
 }

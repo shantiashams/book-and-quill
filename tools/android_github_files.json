@@ -53,5 +53,12 @@
   "android/app/src/main/kotlin/com/shantiashams/book_and_quill/BookMusicService.kt",
   "android/app/src/main/res/drawable/ic_music_notification.xml",
   "test/media_and_page_update_test.dart",
-  "installer/book_and_quill.iss"
+  "installer/book_and_quill.iss",
+  "README.md",
+  "lib/models/book_search.dart",
+  "lib/services/book_export.dart",
+  "lib/services/book_pdf.dart",
+  "lib/widgets/export_dialog.dart",
+  "lib/widgets/shelf_overview.dart",
+  "test/library_update_test.dart"
 ]

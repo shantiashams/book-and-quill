@@ -10,6 +10,7 @@ import '../controllers/rich_text_editing_controller.dart';
 import '../models/app_settings.dart';
 import '../models/book_record.dart';
 import '../models/rich_page.dart';
+import '../models/book_search.dart';
 import '../services/book_file_service.dart';
 import '../services/android_platform.dart';
 import '../services/fullscreen_service.dart';
@@ -17,6 +18,7 @@ import '../services/game_sound_service.dart';
 import '../theme/app_background.dart';
 import '../theme/book_and_quill_theme.dart';
 import '../widgets/gear_button.dart';
+import '../widgets/export_dialog.dart';
 import '../widgets/page_sheet.dart';
 import '../widgets/pixel_button.dart';
 import '../widgets/rename_book_dialog.dart';
@@ -154,6 +156,7 @@ class _BookEditorScreenState extends State<BookEditorScreen>
   late String _backgroundId;
   late double _backgroundOpacity;
   late String _searchQuery;
+  Map<int, List<TextRange>> _matches = {};
   late bool _transparentMode;
   Offset? _transparentBookOffset;
   bool _nativeTransparentDrag = false;
@@ -188,7 +191,10 @@ class _BookEditorScreenState extends State<BookEditorScreen>
     );
     final highestExistingPage =
         math.max(0, widget.initialBook.pages.length - 1).toInt();
-    final searchPage = _firstPageContainingSearchMatch();
+    if (_searchQuery.isNotEmpty) {
+      _matches = BookSearch(_searchQuery).highlights(_book);
+    }
+    final searchPage = _matches.keys.firstOrNull;
     final restoredPage = searchPage ??
         widget.initialBook.spreadStart.clamp(0, highestExistingPage).toInt();
     _currentPage = _twoPage ? (restoredPage ~/ 2) * 2 : restoredPage;
@@ -258,27 +264,12 @@ class _BookEditorScreenState extends State<BookEditorScreen>
     }
   }
 
-  int? _firstPageContainingSearchMatch() {
-    if (_searchQuery.isEmpty) {
-      return null;
-    }
-    final pattern = RegExp(
-      RegExp.escape(_searchQuery),
-      caseSensitive: false,
-    );
-    for (var index = 0; index < _book.pages.length; index++) {
-      if (pattern.hasMatch(_book.pages[index].text)) {
-        return index;
-      }
-    }
-    return null;
-  }
-
   void _clearSearchHighlights() {
     if (_searchQuery.isEmpty) {
       return;
     }
     _searchQuery = '';
+    _matches.clear();
     for (final controller in _controllers) {
       controller.setSearchQuery(null);
     }
@@ -345,7 +336,7 @@ class _BookEditorScreenState extends State<BookEditorScreen>
           }
         },
       );
-      pageController.setSearchQuery(_searchQuery);
+      pageController.setSearchQuery(_searchQuery, pageMatches: _matches[pageIndex]);
       _controllers.add(pageController);
       final sourcePage = _book.pages[pageIndex];
       if (sourcePage.dateStamp == null) {
@@ -742,7 +733,6 @@ class _BookEditorScreenState extends State<BookEditorScreen>
       title: _titleController.text.trim().isEmpty ? 'Untitled Book' : _titleController.text.trim(),
       pages: pages,
       spreadStart: _currentPage,
-      updatedAt: DateTime.now(),
     );
   }
 
@@ -750,6 +740,7 @@ class _BookEditorScreenState extends State<BookEditorScreen>
     if (_restoring || !_editable) {
       return;
     }
+    _clearSearchHighlights();
     _undoStack.add(_EditorSnapshot(book: _captureBook(), currentPage: _currentPage, twoPage: _twoPage));
     if (_undoStack.length > _historyLimit) {
       _undoStack.removeAt(0);
@@ -779,7 +770,7 @@ class _BookEditorScreenState extends State<BookEditorScreen>
   void _restoreSnapshot(_EditorSnapshot snapshot) {
     _restoring = true;
     try {
-      _book = snapshot.book;
+      _book = snapshot.book.copyWith(updatedAt: DateTime.now());
       _currentPage = snapshot.currentPage;
       _twoPage = snapshot.twoPage;
       _titleController.text = snapshot.book.title;
@@ -1171,7 +1162,9 @@ class _BookEditorScreenState extends State<BookEditorScreen>
   Future<void> _exportBook() async {
     _book = _captureBook();
     try {
-      final saved = await _files.exportBook(_book);
+      final format = await chooseExportFormat(context);
+      if (!mounted || format == null) return;
+      final saved = await _files.exportBook(_book, format: format, dates: _pageDateFormat);
       if (saved && mounted) {
         widget.onBookExported?.call();
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Book exported.')));
@@ -1582,10 +1575,7 @@ class _BookEditorScreenState extends State<BookEditorScreen>
         style: style,
       );
     }
-    final pattern = RegExp(
-      RegExp.escape(_searchQuery),
-      caseSensitive: false,
-    );
+    final pattern = BookSearch(_searchQuery).pattern;
     final matches = pattern.allMatches(source).toList(growable: false);
     if (matches.isEmpty) {
       return Text(

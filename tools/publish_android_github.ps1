@@ -19,13 +19,15 @@ try {
             throw 'A Git merge, rebase or cherry-pick is already in progress. Resolve it before publishing; run git status for details.'
         }
     }
+    $version = [regex]::Match([IO.File]::ReadAllText((Join-Path $projectRoot 'pubspec.yaml')), '(?m)^version:\s*(\d+\.\d+\.\d+)\+').Groups[1].Value
+    if (-not $version) { throw 'Expected a main.feature.fix+build version in pubspec.yaml.' }
     # This stages only the documented source and app asset formats.
     # Existing staged changes are preserved and included in the commit.
     & (Join-Path $PSScriptRoot 'prepare_android_github.ps1')
     & git diff --cached --quiet
     $diffResult = $LASTEXITCODE
     if ($diffResult -eq 1) {
-        & git commit -m 'Simplify Start menu shortcut label - v3.6.3'
+        & git commit -m "Book and Quill v$version"
         if ($LASTEXITCODE -ne 0) { throw 'Commit failed. No pull or push was attempted.' }
     } elseif ($diffResult -ne 0) {
         throw 'Could not inspect staged changes. No pull or push was attempted.'

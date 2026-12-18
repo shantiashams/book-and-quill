@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/rich_page.dart';
+import '../models/book_search.dart';
 
 typedef RichPageCallback = void Function(RichPage page);
 
@@ -98,20 +99,21 @@ class RichTextEditingController extends TextEditingController {
 
   CharacterStyle get activeStyle => _activeStyle;
 
-  void setSearchQuery(String? query) {
+  void setSearchQuery(String? query, {List<TextRange>? pageMatches}) {
     final normalized = query?.trim() ?? '';
-    if (_searchQuery == normalized) {
+    if (pageMatches == null && _searchQuery == normalized) {
       return;
     }
     _searchQuery = normalized;
-    _searchHighlightRanges = _searchRangesForText(text, normalized);
+    _searchHighlightRanges = _searchRangesForText(text, normalized, pageMatches);
     notifyListeners();
   }
 
   static List<TextRange> _searchRangesForText(
     String editableText,
-    String query,
-  ) {
+    String query, [
+    List<TextRange>? pageMatches,
+  ]) {
     if (query.isEmpty || editableText.isEmpty) {
       return const <TextRange>[];
     }
@@ -128,10 +130,11 @@ class RichTextEditingController extends TextEditingController {
     if (editableOffsets.isEmpty) {
       return const <TextRange>[];
     }
-    final pattern = RegExp(RegExp.escape(query), caseSensitive: false);
+    final ranges = pageMatches ?? BookSearch(query).pattern.allMatches(plainText.toString())
+        .map((m) => TextRange(start: m.start, end: m.end));
     return <TextRange>[
-      for (final match in pattern.allMatches(plainText.toString()))
-        if (match.start < match.end)
+      for (final match in ranges)
+        if (match.start < match.end && match.end <= editableOffsets.length)
           TextRange(
             start: editableOffsets[match.start],
             end: editableOffsets[match.end - 1] + 1,
@@ -247,10 +250,9 @@ class RichTextEditingController extends TextEditingController {
       onBeforeUserEdit();
       _applyTextDelta(oldValue, newValue);
     }
-    _searchHighlightRanges = _searchRangesForText(
-      newValue.text,
-      _searchQuery,
-    );
+    if (newValue.text != oldValue.text) {
+      _searchHighlightRanges = _searchRangesForText(newValue.text, _searchQuery);
+    }
     super.value = newValue;
     if (!_programmatic && (oldValue.text != newValue.text ||
         (oldValue.composing.isValid && !oldValue.composing.isCollapsed &&

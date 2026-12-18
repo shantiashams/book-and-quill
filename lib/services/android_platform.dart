@@ -25,6 +25,11 @@ class AndroidPlatform {
         'contents': contents,
       }) ?? false;
 
+  static Future<bool> exportBytes(String name, Uint8List bytes, String mime) async =>
+      await channel.invokeMethod<bool>('exportBook', <String, Object>{
+        'filename': name, 'bytes': bytes, 'mime': mime,
+      }) ?? false;
+
   static Future<String?> importDocument() =>
       channel.invokeMethod<String>('importBook');
 }
